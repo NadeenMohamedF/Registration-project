@@ -1,0 +1,206 @@
+# University course registration system - full stack.
+# Only the gateway (8080), Eureka (8761) and the frontend (5173) are published.
+# Every database and service is reachable only on the internal compose network.
+x-spring-readiness: &spring-readiness
+  test: ["CMD-SHELL", "curl -fsS --max-time 4 http://127.0.0.1:$${SERVER_PORT}/actuator/health/readiness >/dev/null"]
+  interval: 5s
+  timeout: 5s
+  retries: 50
+  start_period: 60s
+
+x-spring-probes: &spring-probes
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+
+x-business-probes: &business-probes
+  <<: *spring-probes
+  MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+
+services:
+  # ---------- databases (one per service, no cross-database foreign keys) ----------
+  user-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: user_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ user-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d user_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  course-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: course_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ course-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d course_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  schedule-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: schedule_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ schedule-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d schedule_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  registration-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: registration_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ registration-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d registration_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  grade-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: grade_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ grade-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d grade_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  fee-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: fee_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ fee-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d fee_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  branching-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: branching_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [ branching-db-data:/var/lib/postgresql/data ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d branching_db"], interval: 5s, timeout: 3s, retries: 20 }
+
+  # ---------- infrastructure ----------
+  eureka-server:
+    build: ./eureka-server
+    container_name: eureka-server
+    ports: [ "8761:8761" ]
+    environment:
+      EUREKA_URL: http://eureka-server:8761/eureka
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health || exit 1"], interval: 10s, timeout: 5s, retries: 30, start_period: 30s }
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports: [ "8090:8080" ]
+    healthcheck: *spring-readiness
+    environment:
+      <<: *spring-probes
+      SERVER_PORT: "8080"
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      eureka-server: { condition: service_healthy }
+
+  # ---------- business services ----------
+  user-service:
+    build: ./user-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8081"
+      DB_URL: jdbc:postgresql://user-db:5432/user_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      user-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  course-service:
+    build: ./course-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8082"
+      DB_URL: jdbc:postgresql://course-db:5432/course_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      course-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  schedule-service:
+    build: ./schedule-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8083"
+      DB_URL: jdbc:postgresql://schedule-db:5432/schedule_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      schedule-db: { condition: service_healthy }
+      course-service: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  registration-service:
+    build: ./registration-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8084"
+      DB_URL: jdbc:postgresql://registration-db:5432/registration_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      registration-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  grade-service:
+    build: ./grade-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8085"
+      DB_URL: jdbc:postgresql://grade-db:5432/grade_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      grade-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  fee-service:
+    build: ./fee-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8086"
+      DB_URL: jdbc:postgresql://fee-db:5432/fee_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      fee-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  branching-service:
+    build: ./branching-service
+    healthcheck: *spring-readiness
+    environment:
+      <<: *business-probes
+      SERVER_PORT: "8087"
+      DB_URL: jdbc:postgresql://branching-db:5432/branching_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      EUREKA_URL: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-change-this-secret-123456}
+    depends_on:
+      branching-db: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+    container_name: frontend
+    ports: [ "5173:80" ]
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 12 }
+
+volumes:
+  user-db-data:
+  course-db-data:
+  schedule-db-data:
+  registration-db-data:
+  grade-db-data:
+  fee-db-data:
+  branching-db-data:
