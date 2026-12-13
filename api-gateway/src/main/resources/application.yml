@@ -1,0 +1,122 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      routes:
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/api/auth/**,/api/users/**
+        - id: user-service-docs
+          uri: lb://user-service
+          predicates:
+            - Path=/docs/user-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/user-service/(?<seg>.*), /$\{seg}
+        - id: course-service
+          uri: lb://course-service
+          predicates:
+            - Path=/api/study-systems/**,/api/majors/**,/api/courses/**,/api/prerequisites/**,/api/curriculum-items/**,/api/curriculum/**
+        - id: course-service-docs
+          uri: lb://course-service
+          predicates:
+            - Path=/docs/course-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/course-service/(?<seg>.*), /$\{seg}
+        - id: schedule-service
+          uri: lb://schedule-service
+          predicates:
+            - Path=/api/terms/**,/api/registration-windows/**,/api/sections/**,/api/exam-halls/**,/api/exams/**,/api/exam-seats/**
+        - id: schedule-service-docs
+          uri: lb://schedule-service
+          predicates:
+            - Path=/docs/schedule-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/schedule-service/(?<seg>.*), /$\{seg}
+        - id: registration-service
+          uri: lb://registration-service
+          predicates:
+            - Path=/api/registrations/**,/api/enrollments/**,/api/audit-logs/**
+        - id: registration-service-docs
+          uri: lb://registration-service
+          predicates:
+            - Path=/docs/registration-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/registration-service/(?<seg>.*), /$\{seg}
+        - id: grade-service
+          uri: lb://grade-service
+          predicates:
+            - Path=/api/grades/**,/api/grade-publications/**,/api/students/*/transcript,/api/students/*/degree-progress,/api/students/*/graduation-check,/api/students/*/grade-summary
+        - id: grade-service-docs
+          uri: lb://grade-service
+          predicates:
+            - Path=/docs/grade-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/grade-service/(?<seg>.*), /$\{seg}
+        - id: fee-service
+          uri: lb://fee-service
+          predicates:
+            - Path=/api/fees/**,/api/fee-policies/**
+        - id: fee-service-docs
+          uri: lb://fee-service
+          predicates:
+            - Path=/docs/fee-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/fee-service/(?<seg>.*), /$\{seg}
+        - id: branching-service
+          uri: lb://branching-service
+          predicates:
+            - Path=/api/branching-rounds/**
+        - id: branching-service-docs
+          uri: lb://branching-service
+          predicates:
+            - Path=/docs/branching-service/v3/api-docs
+          filters:
+            - RewritePath=/docs/branching-service/(?<seg>.*), /$\{seg}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+jwt:
+  secret: ${JWT_SECRET:change-this-secret-change-this-secret-123456}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: user-service
+        url: /docs/user-service/v3/api-docs
+      - name: course-service
+        url: /docs/course-service/v3/api-docs
+      - name: schedule-service
+        url: /docs/schedule-service/v3/api-docs
+      - name: registration-service
+        url: /docs/registration-service/v3/api-docs
+      - name: grade-service
+        url: /docs/grade-service/v3/api-docs
+      - name: fee-service
+        url: /docs/fee-service/v3/api-docs
+      - name: branching-service
+        url: /docs/branching-service/v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
