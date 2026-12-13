@@ -1,0 +1,50 @@
+package com.uni.schedule.aop;
+
+import com.uni.schedule.common.ApiException;
+import com.uni.schedule.security.AuthUser;
+import org.aspectj.lang.JoinPoint;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.*;
+import org.aspectj.lang.reflect.MethodSignature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+
+
+@Aspect
+@Component
+public class ServiceAspects {
+    private static final Logger timingLog = LoggerFactory.getLogger("TIMING");
+    private static final Logger auditLog = LoggerFactory.getLogger("AUDIT");
+    private static final Logger ruleLog = LoggerFactory.getLogger("RULE-FAILURE");
+
+    @Around("@annotation(com.uni.schedule.aop.LogExecutionTime)")
+    public Object timing(ProceedingJoinPoint pjp) throws Throwable {
+        long start = System.nanoTime();
+        try {
+            return pjp.proceed();
+        } finally {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            timingLog.info("{} took {} ms", pjp.getSignature().toShortString(), ms);
+        }
+    }
+
+    @AfterReturning(pointcut = "@annotation(audited)", returning = "result")
+    public void audit(JoinPoint jp, Audited audited, Object result) {
+        String action = audited.value().isEmpty()
+                ? ((MethodSignature) jp.getSignature()).getMethod().getName() : audited.value();
+        auditLog.info("user={} action={} args={}", currentUser(), action, jp.getArgs().length);
+    }
+
+    @AfterThrowing(pointcut = "execution(* com.uni.schedule.service..*(..))", throwing = "ex")
+    public void ruleFailure(JoinPoint jp, ApiException ex) {
+        ruleLog.warn("{} rejected: {} {}", jp.getSignature().toShortString(), ex.getStatus().value(), ex.getMessage());
+    }
+
+    private String currentUser() {
+        Authentication a = SecurityContextHolder.getContext().getAuthentication();
+        return a != null && a.getPrincipal() instanceof AuthUser u ? u.email() + "(" + u.role() + ")" : "anonymous";
+    }
+}
